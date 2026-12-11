@@ -1,0 +1,67 @@
+services:
+  mongodb:
+    image: mongo:8.0
+    container_name: nest_boilerplate_mongo
+    command: ['--replSet', 'rs0', '--bind_ip_all']
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: >
+        mongosh --quiet --eval "
+          try {
+            rs.status().ok ? quit(0) : quit(1);
+          } catch (e) {
+            rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] });
+            quit(rs.status().ok ? 0 : 1);
+          }
+        "
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    container_name: nest_boilerplate_redis
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: nest_boilerplate_api
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - '4000:4000'
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      API_PREFIX: api/v1
+      DATABASE_URL: mongodb://mongodb:27017/app_db?replicaSet=rs0
+      REDIS_ENABLED: 'true'
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      QUEUE_ENABLED: 'true'
+      JWT_ACCESS_SECRET: dev-docker-access-secret-replace-in-prod-32
+      JWT_REFRESH_SECRET: dev-docker-refresh-secret-replace-in-prod-32
+      CORS_ORIGINS: http://localhost:3000
+    volumes:
+      - .:/app
+      - /app/node_modules
+
+volumes:
+  mongodb_data:
+  redis_data:
